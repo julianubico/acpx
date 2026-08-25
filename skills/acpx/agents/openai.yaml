@@ -1,0 +1,4 @@
+interface:
+  display_name: "acpx"
+  short_description: "Run acpx flows and ACP sessions"
+  default_prompt: "Use $acpx to author or run a persisted acpx flow for this multi-step task, or choose the simplest ACP session when a flow is not needed."

@@ -9,6 +9,22 @@ description: Use acpx as a headless ACP CLI for agent-to-agent communication, in
 
 Use this skill when you need to run coding agents through `acpx`, manage persistent ACP sessions, queue prompts, override the Claude system prompt, prune stale sessions, consume structured agent output from scripts, or compose multi-agent workflows declaratively with `acpx/flows`.
 
+## Downstream routing
+
+Choose a persisted flow when the work has two or more meaningful agent steps,
+needs a deterministic test or action between agent turns, branches on a typed
+result, will be reused, needs replayable evidence, or needs an isolated
+working directory. Use a persistent session for an ongoing conversational
+workstream and `exec` for a one-shot prompt. Do not add a flow when a single
+ACP turn is sufficient.
+
+This skill remains provider-neutral. Use a built-in ACP profile for a native
+provider and use `--agent` or a config-defined agent for an external adapter.
+The friendly agent name is only a mapping to an ACP process; acpx core does not
+translate a provider's native protocol. Deterministic flow nodes are not a
+permission boundary, so inspect their commands and declare the flow's
+permission contract when they can mutate files or external systems.
+
 ## What acpx is
 
 `acpx` is a headless, scriptable CLI client for the Agent Client Protocol (ACP). It is built for agent-to-agent communication over the command line and avoids PTY scraping.
@@ -46,6 +62,23 @@ npm i -g acpx
 ```
 
 For normal session reuse, prefer a global install over `npx`.
+
+## Reproducible downstream setup
+
+The validated downstream workflow uses Node.js 22.13 or newer and
+`acpx@0.13.1`:
+
+```bash
+npm install -g acpx@0.13.1
+npx acpx@0.13.1 --version
+```
+
+Treat acpx as pre-1.0. Pin repeated invocations, choose upgrades
+intentionally, and rerun the flow and adapter smoke checks before adopting a
+new version. This fork keeps the upstream command model and runtime behavior;
+the downstream changes are skill guidance, examples, and an independently
+versioned Muse adapter package. See [UPSTREAM.md](UPSTREAM.md) for the sync
+procedure and intentional differences.
 
 ## Command model
 
@@ -345,6 +378,69 @@ For ACP `authenticate` handshakes, use either config `auth` entries or explicit
 Ambient provider env vars such as `OPENAI_API_KEY` are still passed through to
 child agents, but they do not trigger ACP auth-method selection on their own.
 
+## Muse Code custom agent
+
+Muse Code is integrated as an external ACP adapter. The fork does not contain
+the bridge implementation; install the independently versioned community
+package instead:
+
+```bash
+npm install -g muse-code-acp-bridge
+```
+
+Register the friendly `muse` name in the global or project acpx config:
+
+```json
+{
+  "agents": {
+    "muse": {
+      "argv": ["muse-code-acp-bridge"]
+    }
+  }
+}
+```
+
+Then use it like any other acpx agent:
+
+```bash
+npx acpx@0.13.1 muse exec "inspect this project"
+npx acpx@0.13.1 muse sessions ensure --name implementation
+npx acpx@0.13.1 muse -s implementation "apply the scoped fix and run its tests"
+```
+
+`muse-code-acp-bridge` is an unofficial community adapter and is not
+affiliated with Meta. It targets Muse Code 0.2.1, requires Node.js 22.13 or
+newer, defaults to the `muse` executable on `PATH`, and accepts
+`MUSE_ACP_BIN` as an override. It preserves ACP session/cwd binding, prompt
+serialization, bounded queueing, cancellation, shutdown, and JSONL event
+translation for text, tools, terminal completion, refusal, and cancellation.
+
+The adapter intentionally rejects unsupported images, audio, embedded
+resources, MCP injection, extra directories, and unsupported session controls.
+Its balanced defaults keep Muse approvals on, web tools enabled, and sandbox
+networking at `proxy-only`; Muse's legacy shell compatibility flag is enabled
+for the 0.2.1 headless argument behavior. Provider approval flags are separate
+from acpx's ACP permission flags.
+
+For headless write flows, make both permission contracts explicit:
+
+```bash
+MUSE_ACP_DISABLE_APPROVAL=1 \
+MUSE_ACP_SANDBOX_NETWORK=proxy-only \
+acpx --approve-all --timeout 1200 flow run ./write-capable.flow.ts \
+  --default-agent muse
+```
+
+For untrusted-content mutation work, opt into the stricter profile with
+`MUSE_ACP_SANDBOX_NETWORK=restricted` and
+`MUSE_ACP_DISABLE_WEB_TOOLS=1`. Reserve `MUSE_ACP_YOLO=1` or
+`MUSE_ACP_DISABLE_SANDBOX=1` for disposable, fully trusted workspaces.
+Disabling provider approval does not make an unsandboxed operation safe.
+
+The package repository contains the bridge implementation and fake-Muse
+regression suite. This fork contains only the integration guidance and the
+reusable flow assets under `skills/acpx/`.
+
 ## Devin ACP compatibility
 
 Devin is not a built-in agent shortcut. Use the raw command escape hatch:
@@ -543,6 +639,26 @@ If a `decisionEdge` omits a case from `choices`, the TypeScript compiler refuses
 - **Typed routing**: the LLM is constrained to a literal union, the compiler verifies exhaustivity, the runtime validates the reply.
 
 See `examples/flows/` in the repo for working samples (`branch.flow.ts`, `pr-triage/`, `two-turn.flow.ts`, `shell.flow.ts`, `workdir.flow.ts`).
+
+### Downstream flow smoke test
+
+Before a real provider run, exercise the complete graph and every
+deterministic node with the echo provider. The generic regression script is
+kept with this skill:
+
+```bash
+bash skills/acpx/scripts/flow_smoke_test.sh
+```
+
+It uses a temporary project config and a disposable echo ACP agent, so it
+does not require provider credentials. For a write-capable flow whose
+declaration requires `approve-all`, pass the explicit grant as the flow's
+invocation requires. This check validates flow authoring and runtime wiring;
+it is not a correctness review of model output.
+
+See [references/flows.md](references/flows.md) for the current authoring
+contract and [references/bridges.md](references/bridges.md) for the external
+ACP adapter model.
 
 ## Practical workflows
 
