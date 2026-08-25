@@ -336,6 +336,45 @@ Set `ACPX_CLAUDE_INCLUDE_USER_SETTINGS=1` only when the spawned session needs
 the user's global Claude settings and no such plugin conflict exists. Ambient
 credentials and other environment variables are still inherited normally.
 
+## Claude Code on AWS Bedrock
+
+For this downstream setup, Claude Code is always routed through AWS Bedrock.
+The Bedrock variables in Claude's user settings are not enough for acpx because
+user settings are isolated by default. Use the credential-free launcher in
+[`scripts/acpx-claude-bedrock`](scripts/acpx-claude-bedrock) so the provider,
+region, and pinned model are explicit for the ACP child process:
+
+```bash
+install -m 755 skills/acpx/scripts/acpx-claude-bedrock \
+  "$HOME/.local/bin/acpx-claude-bedrock"
+
+acpx-claude-bedrock claude exec "inspect this project"
+```
+
+It exports `CLAUDE_CODE_USE_BEDROCK=1`, resolves `AWS_REGION` from the
+environment or AWS CLI configuration, uses acpx's advertised `sonnet` option
+by default, and pins that alias through `ANTHROPIC_DEFAULT_SONNET_MODEL` to the
+validated full model ID `us.anthropic.claude-sonnet-5`. Override the model with
+`ACPX_CLAUDE_MODEL` or an explicit `--model`; the launcher does not rely on an
+unpinned bare alias. It leaves the normal AWS credential chain untouched. The
+launcher does not choose a permission mode; pass
+`--approve-reads`, `--approve-all`, `--deny-all`, or a policy appropriate to the
+task.
+
+For persistent sessions, use the same launcher for every command so the
+provider and model stay consistent:
+
+```bash
+acpx-claude-bedrock claude sessions ensure --name implementation
+acpx-claude-bedrock claude -s implementation prompt \
+  "implement the scoped fix and run its tests"
+```
+
+See [`references/claude-bedrock.md`](references/claude-bedrock.md) for the
+flow invocation and troubleshooting details. Set
+`ACPX_CLAUDE_INCLUDE_USER_SETTINGS=1` only when global Claude settings are
+deliberately required; it is not needed just to use Bedrock.
+
 ## Sessions cleanup
 
 Closed session records accumulate on disk by default. Use `sessions prune` to enforce retention:

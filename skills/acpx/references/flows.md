@@ -174,13 +174,7 @@ ACP step.
 Use `decision` plus `decisionEdge` for typed, exhaustive routing:
 
 ```ts
-import {
-  acp,
-  checkpoint,
-  decision,
-  decisionEdge,
-  defineFlow,
-} from "acpx/flows";
+import { acp, checkpoint, decision, decisionEdge, defineFlow } from "acpx/flows";
 
 const choices = ["continue", "checkpoint"] as const;
 
@@ -190,12 +184,10 @@ export default defineFlow({
   nodes: {
     classify: decision({
       choices,
-      question: ({ input }) =>
-        `Choose continue or checkpoint for: ${JSON.stringify(input)}`,
+      question: ({ input }) => `Choose continue or checkpoint for: ${JSON.stringify(input)}`,
     }),
     continue_lane: acp({
-      prompt: ({ outputs }) =>
-        `Continue the task. Decision: ${JSON.stringify(outputs.classify)}`,
+      prompt: ({ outputs }) => `Continue the task. Decision: ${JSON.stringify(outputs.classify)}`,
     }),
     checkpoint_lane: checkpoint({
       summary: "Needs human clarification",
@@ -220,7 +212,7 @@ Use a regular edge for linear work:
 edges: [
   { from: "inspect", to: "test" },
   { from: "test", to: "summarize" },
-]
+];
 ```
 
 Use a switch edge when a prior parsed output contains a route value:
@@ -249,10 +241,9 @@ use a function-valued `cwd` on a later ACP node to keep the agent inside it:
 
 ```ts
 inspect: acp({
-  cwd: ({ outputs }) =>
-    (outputs.prepare as { workdir: string }).workdir,
+  cwd: ({ outputs }) => (outputs.prepare as { workdir: string }).workdir,
   prompt: () => "Inspect the isolated workspace and return JSON.",
-})
+});
 ```
 
 Use `profile` on a node to pin a specific built-in agent. Leave it unset when

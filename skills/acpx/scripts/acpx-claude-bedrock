@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+
+# Run acpx's built-in Claude Code ACP adapter through Amazon Bedrock.
+#
+# This launcher intentionally keeps credentials in the normal AWS credential
+# chain. It only supplies provider selection, region discovery, and a pinned
+# model default; all acpx arguments remain caller-controlled.
+
+set -euo pipefail
+
+default_model="${ACPX_CLAUDE_MODEL:-sonnet}"
+default_sonnet_model="${ACPX_CLAUDE_SONNET_MODEL:-us.anthropic.claude-sonnet-5}"
+region="${AWS_REGION:-${AWS_DEFAULT_REGION:-}}"
+
+if [[ -z "$region" ]] && command -v aws >/dev/null 2>&1; then
+  region="$(aws configure get region 2>/dev/null || true)"
+fi
+
+if [[ -z "$region" ]]; then
+  echo "acpx-claude-bedrock: set AWS_REGION (or configure an AWS CLI region) before running Claude Code on Bedrock" >&2
+  exit 2
+fi
+
+export CLAUDE_CODE_USE_BEDROCK=1
+export AWS_REGION="$region"
+# Keep acpx on its advertised `sonnet` option while pinning the provider-side
+# model version. An explicit ACPX_CLAUDE_MODEL or --model still wins.
+export ANTHROPIC_DEFAULT_SONNET_MODEL="$default_sonnet_model"
+
+args=("$@")
+
+# Allow the short form `acpx-claude-bedrock exec ...` while retaining the
+# normal transparent form `acpx-claude-bedrock [global-options] claude ...`.
+if ((${#args[@]} > 0)); then
+  case "${args[0]}" in
+    exec|prompt|cancel|set-mode|set|status|sessions)
+      args=(claude "${args[@]}")
+      ;;
+    claude|flow|config|compare|--*)
+      ;;
+    *)
+      args=(claude "${args[@]}")
+      ;;
+  esac
+else
+  args=(claude)
+fi
+
+explicit_model=0
+model="$default_model"
+for ((index = 0; index < ${#args[@]}; index += 1)); do
+  case "${args[index]}" in
+    --model)
+      explicit_model=1
+      if ((index + 1 < ${#args[@]})); then
+        model="${args[index + 1]}"
+        index=$((index + 1))
+      fi
+      ;;
+    --model=*)
+      explicit_model=1
+      model="${args[index]#--model=}"
+      ;;
+  esac
+done
+
+# Claude Code and the ACP adapter both understand this environment variable.
+# The explicit acpx flag below remains authoritative when the caller supplies
+# one, which makes the default deterministic without hiding overrides.
+export ANTHROPIC_MODEL="$model"
+
+if ((explicit_model == 0)); then
+  args=(--model "$default_model" "${args[@]}")
+fi
+
+if [[ -n "${ACPX_CLAUDE_ACPX_BIN:-}" ]]; then
+  exec "$ACPX_CLAUDE_ACPX_BIN" "${args[@]}"
+fi
+
+if command -v acpx >/dev/null 2>&1 && [[ "$(acpx --version 2>/dev/null || true)" == "0.13.1" ]]; then
+  exec acpx "${args[@]}"
+fi
+
+if ! command -v npx >/dev/null 2>&1; then
+  echo "acpx-claude-bedrock: acpx@0.13.1 is not installed and npx is unavailable" >&2
+  exit 127
+fi
+
+exec npx --yes acpx@0.13.1 "${args[@]}"
